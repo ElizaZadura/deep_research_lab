@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+runs/
+.playwright-mcp/
+trust-report-full.png
+.pytest_cache/

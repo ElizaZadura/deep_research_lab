@@ -1,0 +1,5 @@
+openai>=2.40
+pydantic>=2.10
+python-dotenv>=1.0
+markdown>=3.7
+pytest>=8.0
