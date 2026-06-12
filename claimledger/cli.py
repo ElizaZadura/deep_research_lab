@@ -38,7 +38,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=Path("runs"), help="Output root (default runs/)")
     args = parser.parse_args(argv)
 
-    load_dotenv()
+    # override=True: a fresh key in .env must beat any stale machine-level env var
+    load_dotenv(override=True)
 
     use_mock = args.demo or args.mock
     if args.demo and not args.topic:
