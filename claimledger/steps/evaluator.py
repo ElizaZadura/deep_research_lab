@@ -10,6 +10,8 @@ It outputs ONLY flags and a one-sentence note. It never outputs a confidence
 level - confidence is computed deterministically in scoring.py.
 """
 
+from datetime import date
+
 from ..flags import vocabulary_for_prompt
 from ..llm import LLMBackend
 from ..models import (
@@ -36,6 +38,10 @@ Judging guidance:
   ledger tracks whether the 46% is trustworthy, not whether the vendor said it.
 - If sources for a claim merely repeat each other (press release recycled by
   news sites), that is circular_sourcing, not corroboration.
+- The research cutoff is {as_of_date}; temporal sensitivity is {temporal_sensitivity}.
+  Apply outdated when evidence is too old to support a claim framed as current
+  in this domain. Do not penalize older evidence solely for age when it supports
+  a durable historical or empirical finding.
 - note: one sentence naming the single most decisive strength or weakness.
 
 Return one evaluation per claim, in the same order, using the given claim ids."""
@@ -45,6 +51,9 @@ def evaluate_claims(
     backend: LLMBackend,
     claims: list[ExtractedClaim],
     sources_by_id: dict[str, Source],
+    *,
+    as_of_date: date,
+    temporal_sensitivity: str,
 ) -> list[ClaimEvaluation]:
     blocks = []
     for i, claim in enumerate(claims, 1):
@@ -53,7 +62,9 @@ def evaluate_claims(
             s = sources_by_id.get(sid)
             if s:
                 source_lines.append(
-                    f"  - [{s.id}] {s.domain} ({s.publisher_type.value}, tier={s.tier.value}): {s.title}"
+                    f"  - [{s.id}] {s.domain} ({s.publisher_type.value}, tier={s.tier.value}, "
+                    f"published={s.published_at}, updated={s.updated_at}, "
+                    f"retrieved={s.retrieved_at}): {s.title}"
                 )
         blocks.append(
             f"[C{i}] {claim.claim}\n"
@@ -61,7 +72,11 @@ def evaluate_claims(
             f"sources:\n" + "\n".join(source_lines)
         )
     input_text = "Claims to evaluate:\n\n" + "\n\n".join(blocks)
-    instructions = INSTRUCTIONS.format(vocabulary=vocabulary_for_prompt())
+    instructions = INSTRUCTIONS.format(
+        vocabulary=vocabulary_for_prompt(),
+        as_of_date=as_of_date.isoformat(),
+        temporal_sensitivity=temporal_sensitivity,
+    )
     result = backend.structured(instructions, input_text, EvaluationResult, heavy=True)
 
     # Align evaluations to claims by id; synthesize a neutral evaluation for

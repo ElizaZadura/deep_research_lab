@@ -9,19 +9,27 @@ This exercises every branch of the flag/scoring system offline.
 
 from __future__ import annotations
 
+from datetime import date
+
 from pydantic import BaseModel
 
 from .flags import PositiveSignal, RedFlag, YellowFlag
 from .models import (
     ClaimEvaluation,
+    DiscoveryPlan,
     EvaluationResult,
     ExtractedClaim,
     ExtractionResult,
+    FreshnessAudit,
     FollowUpQuestions,
     ReportData,
     ResearchBrief,
     SearchPlan,
     SearchQuery,
+    SourceMetadataResult,
+    SourceTemporalMetadata,
+    TemporalEvidenceReview,
+    TemporalScope,
 )
 
 
@@ -40,8 +48,16 @@ def search(query: str):
                 "the same trial described the productivity findings as promising."
             ),
             citations=[
-                Citation(url="https://www.bmj.com/content/363/bmj.k3870", title="SMArT Work cluster RCT - BMJ"),
-                Citation(url="https://le.ac.uk/news/2018/smart-work-trial", title="Standing desk trial - University of Leicester"),
+                Citation(
+                    url="https://www.bmj.com/content/363/bmj.k3870",
+                    title="SMArT Work cluster RCT - BMJ",
+                    evidence="A 2018 randomized controlled trial of 146 NHS office workers found that sit-stand desk users reduced sitting time by 82 minutes per day at 12 months.",
+                ),
+                Citation(
+                    url="https://le.ac.uk/news/2018/smart-work-trial",
+                    title="Standing desk trial - University of Leicester",
+                    evidence="A University of Leicester release described the 2018 trial's productivity findings as promising.",
+                ),
             ],
         )
     if "vendor" in q or "claim" in q or "market" in q:
@@ -54,8 +70,16 @@ def search(query: str):
                 "workstation users, which several vendor pages reference."
             ),
             citations=[
-                Citation(url="https://www.upliftco.example/standing-desk-productivity", title="UpLift Co. - Why standing desks"),
-                Citation(url="https://www.tamu.edu/news/call-center-study", title="Texas A&M call center study"),
+                Citation(
+                    url="https://www.upliftco.example/standing-desk-productivity",
+                    title="UpLift Co. - Why standing desks",
+                    evidence="UpLift Co. states that standing desks boost productivity by 46%, citing an internal customer survey.",
+                ),
+                Citation(
+                    url="https://www.tamu.edu/news/call-center-study",
+                    title="Texas A&M call center study",
+                    evidence="A 2016 Texas A&M call-center study reported about 45% higher call productivity in stand-capable workstation users.",
+                ),
             ],
         )
     return SearchOutcome(
@@ -67,8 +91,16 @@ def search(query: str):
             "predicts most offices will be standing-only within five years."
         ),
         citations=[
-            Citation(url="https://www.theguardian.com/money/standing-desks-evidence", title="Standing desks: what the evidence says - The Guardian"),
-            Citation(url="https://devblog.example.com/standing-desk-week-one", title="My standing desk week - dev blog"),
+            Citation(
+                url="https://www.theguardian.com/money/standing-desks-evidence",
+                title="Standing desks: what the evidence says - The Guardian",
+                evidence="A Guardian article notes that evidence for productivity gains is weaker than for health outcomes.",
+            ),
+            Citation(
+                url="https://devblog.example.com/standing-desk-week-one",
+                title="My standing desk week - dev blog",
+                evidence="A developer reports feeling twice as productive after one week standing.",
+            ),
         ],
     )
 
@@ -88,13 +120,86 @@ _BRIEF = ResearchBrief(
     desired_angle="balanced",
 )
 
+_TEMPORAL_SCOPE = TemporalScope(
+    as_of_date=date(2026, 7, 30),
+    sensitivity="stable",
+    requires_current_verification=False,
+    freshness_window_days=0,
+    rationale="The core question concerns durable empirical evidence rather than a changing product state.",
+)
+
+_DISCOVERY_PLAN = DiscoveryPlan(
+    temporal_scope=_TEMPORAL_SCOPE,
+    searches=[
+        SearchQuery(
+            query="standing desk productivity current research study landscape",
+            reason="Establish the available research landscape and check for later studies.",
+            phase="discovery",
+            temporal_role="current_landscape",
+        ),
+    ],
+    success_criteria=[
+        "Identify the strongest primary productivity studies.",
+        "Check whether later evidence supersedes the known trial evidence.",
+    ],
+    source_policy_notes="Use current research indexes and primary studies.",
+)
+
 _PLAN = SearchPlan(
     searches=[
-        SearchQuery(query="standing desk productivity randomized controlled trial study", reason="Find primary research"),
-        SearchQuery(query="standing desk vendor productivity claims marketing", reason="Surface vendor claims to scrutinize"),
-        SearchQuery(query="standing desks productivity evidence press coverage", reason="Secondary coverage and expert framing"),
+        SearchQuery(
+            query="standing desk productivity randomized controlled trial study",
+            reason="Find primary research",
+            phase="evidence",
+            temporal_role="historical_evidence",
+        ),
+        SearchQuery(
+            query="standing desk vendor productivity claims marketing",
+            reason="Surface vendor claims to scrutinize",
+            phase="evidence",
+            temporal_role="independent_validation",
+        ),
+        SearchQuery(
+            query="standing desks productivity evidence press coverage",
+            reason="Secondary coverage and expert framing",
+            phase="evidence",
+            temporal_role="independent_validation",
+        ),
     ],
     source_policy_notes="Prioritize the BMJ trial and any independent replications; treat vendor figures as claims to verify, not evidence.",
+)
+
+_SOURCE_METADATA = SourceMetadataResult(
+    sources=[
+        SourceTemporalMetadata(
+            source_id=f"S{i}",
+            published_at=date(year, 1, 1),
+            updated_at=None,
+            date_basis="search_summary",
+            supports_current_status=False,
+            note="The year is explicit in the citation-local material.",
+        )
+        for i, year in enumerate((2018, 2018, 2016, 2016, 2018, 2020), 1)
+    ]
+)
+
+_FRESHNESS = FreshnessAudit(
+    as_of_date=date(2026, 7, 30),
+    status="verified",
+    current_state_verified=True,
+    authoritative_current_source_ids=["S1"],
+    latest_explicit_source_date=date(2020, 1, 1),
+    coverage_through=date(2026, 7, 30),
+    rationale="The searches checked the current evidence landscape and the question does not require a changing present-state catalog.",
+    unresolved_temporal_gaps=[],
+    follow_up_searches=[],
+)
+
+_TEMPORAL_REVIEW = TemporalEvidenceReview(
+    authoritative_current_source_ids=["S1"],
+    current_landscape_source_ids=[],
+    supersession_source_ids=[],
+    note="The current evidence landscape was checked through the cutoff.",
 )
 
 _EXTRACTION = ExtractionResult(
@@ -209,7 +314,11 @@ def respond(schema: type[BaseModel], input_text: str) -> BaseModel:
     fixtures: dict[type[BaseModel], BaseModel] = {
         FollowUpQuestions: _QUESTIONS,
         ResearchBrief: _BRIEF,
+        DiscoveryPlan: _DISCOVERY_PLAN,
         SearchPlan: _PLAN,
+        SourceMetadataResult: _SOURCE_METADATA,
+        FreshnessAudit: _FRESHNESS,
+        TemporalEvidenceReview: _TEMPORAL_REVIEW,
         ExtractionResult: _EXTRACTION,
         EvaluationResult: _EVALUATIONS,
         ReportData: _REPORT,

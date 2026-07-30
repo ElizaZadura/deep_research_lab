@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from datetime import date
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -35,6 +36,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-intake", action="store_true",
                         help="Skip clarifying questions; use a balanced default brief")
     parser.add_argument("--max-queries", type=int, default=6, help="Search query budget (default 6)")
+    parser.add_argument(
+        "--max-freshness-followups",
+        type=int,
+        default=2,
+        help="Extra retry queries when temporal coverage is incomplete (default 2)",
+    )
     parser.add_argument("--out", type=Path, default=Path("runs"), help="Output root (default runs/)")
     args = parser.parse_args(argv)
 
@@ -54,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     if args.no_intake or use_mock or not sys.stdin.isatty():
-        brief = intake.default_brief(args.topic)
+        brief = intake.default_brief(args.topic, as_of_date=date.today())
         if not use_mock:
             print("Intake skipped - using a balanced default brief.")
     else:
@@ -66,12 +73,16 @@ def main(argv: list[str] | None = None) -> int:
                 qa[q] = input(f"  {q}\n  > ").strip()
             except EOFError:
                 qa[q] = ""
-        brief = intake.build_brief(backend, args.topic, qa)
+        brief = intake.build_brief(backend, args.topic, qa, as_of_date=date.today())
         print(f"\nLocked brief: {brief.topic} ({brief.desired_angle})\n")
 
     try:
         result = run_pipeline(
-            backend, brief, out_root=args.out, max_queries=args.max_queries
+            backend,
+            brief,
+            out_root=args.out,
+            max_queries=args.max_queries,
+            max_freshness_followups=max(0, args.max_freshness_followups),
         )
     except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)

@@ -32,13 +32,19 @@ def test_full_mock_run(tmp_path):
 
     # Fossil log completeness
     run_dir = result.run_dir
-    for artifact in ("brief.json", "plan.json", "sources.json", "extraction.json",
-                     "ledger.json", "report.json", "report.md", "report.html", "meta.json"):
+    for artifact in (
+        "brief.json", "run_context.json", "plan.json", "search_trace.json",
+        "sources.json", "source_metadata.json", "freshness.json",
+        "extraction.json", "ledger.json", "report.json", "report.md",
+        "report.html", "meta.json",
+    ):
         assert (run_dir / artifact).exists(), f"missing {artifact}"
 
     meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
     assert meta["counts"]["claims"] == 5
     assert meta["backend"] == "MockBackend"
+    assert meta["temporal_coverage"]["status"] == "verified"
+    assert meta["counts"]["queries_discovery"] >= 1
 
     # HTML report carries the dashboard and the ledger
     html = (run_dir / "report.html").read_text(encoding="utf-8")
@@ -46,11 +52,12 @@ def test_full_mock_run(tmp_path):
     assert "self_serving" in html          # flag chip rendered
     assert 'href="#C1"' in html            # [C1] reference linked into ledger
     assert "How this rating was computed" in html
+    assert "Temporal coverage: verified" in html
 
 
 def test_pipeline_raises_without_sources(tmp_path):
     class NoSourceBackend(MockBackend):
-        def web_search(self, query):
+        def web_search(self, query, **kwargs):
             from claimledger.llm import SearchOutcome
             return SearchOutcome(text="nothing", citations=[])
 

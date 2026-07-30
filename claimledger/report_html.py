@@ -14,7 +14,14 @@ from datetime import datetime
 import markdown as md
 
 from .flags import FLAG_DEFINITIONS
-from .models import ClaimLedger, LedgerClaim, ReportData, ResearchBrief
+from .models import (
+    ClaimLedger,
+    FreshnessAudit,
+    LedgerClaim,
+    ReportData,
+    ResearchBrief,
+    TemporalScope,
+)
 
 CONFIDENCE_COLORS = {"high": "#1a7f37", "medium": "#9a6700", "low": "#cf222e"}
 TIER_LABELS = {
@@ -33,6 +40,12 @@ header h1 { margin: 0 0 6px; font-size: 1.6rem; }
 header .meta { color: var(--muted); font-size: .9rem; }
 .summary { background: var(--soft); border-left: 4px solid var(--ink); padding: 14px 18px;
            margin: 20px 0; font-size: 1.02rem; }
+.coverage { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 18px 0; }
+.coverage.verified { border-left: 5px solid #1a7f37; }
+.coverage.partial { border-left: 5px solid #9a6700; }
+.coverage.unverified { border-left: 5px solid #cf222e; }
+.coverage strong { text-transform: uppercase; font-size: .78rem; letter-spacing: .05em; }
+.coverage .detail { color: var(--muted); font-size: .9rem; margin-top: 4px; }
 .dashboard { display: flex; gap: 24px; flex-wrap: wrap; margin: 24px 0; }
 .panel { border: 1px solid var(--line); border-radius: 8px; padding: 14px 18px; flex: 1; min-width: 240px; }
 .panel h3 { margin: 0 0 10px; font-size: .82rem; text-transform: uppercase; letter-spacing: .06em;
@@ -106,7 +119,9 @@ def _claim_card(c: LedgerClaim) -> str:
     )
     srcs = " &middot; ".join(
         f'<a href="{_esc(s.url)}" title="{_esc(s.title)}">{_esc(s.domain)}</a>'
-        f' <small>({s.tier.value})</small>'
+        f' <small>({s.tier.value}; '
+        f'{_esc(str(s.updated_at or s.published_at or "date unknown"))}; '
+        f'retrieved {_esc(s.retrieved_at.date().isoformat() if s.retrieved_at else "unknown")})</small>'
         for s in c.sources
     )
     score_html = ""
@@ -142,6 +157,8 @@ def render_html(
     ledger: ClaimLedger,
     report: ReportData,
     generated: datetime | None = None,
+    temporal_scope: TemporalScope | None = None,
+    freshness_audit: FreshnessAudit | None = None,
 ) -> str:
     generated = generated or datetime.now()
 
@@ -161,6 +178,26 @@ def render_html(
     gaps = "".join(f"<li>{_esc(x)}</li>" for x in ledger.gaps) or "<li>None noted</li>"
     followups = "".join(f"<li>{_esc(x)}</li>" for x in report.follow_up_questions) or "<li>None</li>"
     cards = "".join(_claim_card(c) for c in ledger.claims)
+    coverage_html = ""
+    if temporal_scope and freshness_audit:
+        through = (
+            freshness_audit.coverage_through.isoformat()
+            if freshness_audit.coverage_through else "not established"
+        )
+        gaps_text = (
+            " ".join(freshness_audit.unresolved_temporal_gaps)
+            if freshness_audit.unresolved_temporal_gaps
+            else "No material temporal gap was identified."
+        )
+        coverage_html = (
+            f'<div class="coverage {freshness_audit.status}">'
+            f'<strong>Temporal coverage: {_esc(freshness_audit.status)}</strong>'
+            f'<div class="detail">Research cutoff: '
+            f'{_esc(temporal_scope.as_of_date.isoformat())} &middot; '
+            f'Sensitivity: {_esc(temporal_scope.sensitivity)} &middot; '
+            f'Defensible coverage through: {_esc(through)}.<br>'
+            f'{_esc(freshness_audit.rationale)} {_esc(gaps_text)}</div></div>'
+        )
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -179,6 +216,7 @@ def render_html(
 </header>
 
 <div class="summary">{_esc(report.short_summary)}</div>
+{coverage_html}
 
 <div class="dashboard">
   <div class="panel"><h3>Claim confidence (computed)</h3>{_bar_chart(confidence_counts, CONFIDENCE_COLORS)}</div>

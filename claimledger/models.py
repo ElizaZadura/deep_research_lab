@@ -7,6 +7,7 @@ Two kinds of models live here:
 - Pipeline models (enriched in code) - may carry defaults and computed fields.
 """
 
+from datetime import date, datetime
 from enum import Enum
 from typing import Literal
 
@@ -36,6 +37,16 @@ class PublisherType(str, Enum):
 
 
 Confidence = Literal["high", "medium", "low"]
+TemporalSensitivity = Literal["stable", "evolving", "rapid"]
+FreshnessStatus = Literal["verified", "partial", "unverified"]
+SearchPhase = Literal["discovery", "evidence", "freshness_followup"]
+TemporalRole = Literal[
+    "current_landscape",
+    "recent_changes",
+    "historical_evidence",
+    "independent_validation",
+    "none",
+]
 
 
 # --------------------------------------------------------------------------
@@ -61,17 +72,67 @@ class ResearchBrief(BaseModel):
 # Planning
 # --------------------------------------------------------------------------
 
+class TemporalScope(BaseModel):
+    """The explicit time contract for a research run."""
+    as_of_date: date = Field(description="Inclusive evidence cutoff for the run")
+    sensitivity: TemporalSensitivity = Field(
+        description="How quickly the topic's current state can materially change"
+    )
+    requires_current_verification: bool = Field(
+        description="Whether authoritative current-state verification is required"
+    )
+    freshness_window_days: int = Field(
+        ge=0,
+        description="Preferred maximum age for current-state evidence; 0 when no fixed age applies",
+    )
+    rationale: str = Field(description="Why this temporal classification and window fit the topic")
+
+
 class SearchQuery(BaseModel):
     query: str = Field(description="The exact search string to execute")
     reason: str = Field(description="What this query is meant to surface")
+    phase: SearchPhase = Field(description="The pipeline phase that owns this query")
+    temporal_role: TemporalRole = Field(
+        description="The explicit temporal/evidence purpose used by deterministic coverage checks"
+    )
+
+
+class DiscoveryPlan(BaseModel):
+    """First-pass, version-agnostic discovery of the current landscape."""
+    temporal_scope: TemporalScope
+    searches: list[SearchQuery] = Field(description="One or two current-landscape discovery queries")
+    success_criteria: list[str] = Field(
+        description="Facts that must be established before targeted evidence planning"
+    )
+    source_policy_notes: str = Field(
+        description="Authoritative source types needed to establish the current landscape"
+    )
 
 
 class SearchPlan(BaseModel):
-    """LLM output: the complete search strategy."""
+    """Second-pass evidence strategy, grounded in live discovery results."""
     searches: list[SearchQuery] = Field(description="Queries to run, most important first")
     source_policy_notes: str = Field(
         description="Guidance on which kinds of sources matter most for this topic"
     )
+
+
+class ResearchPlan(BaseModel):
+    """Complete auditable search strategy assembled from both planning passes."""
+    temporal_scope: TemporalScope
+    discovery_searches: list[SearchQuery]
+    evidence_searches: list[SearchQuery]
+    freshness_followup_searches: list[SearchQuery] = Field(default_factory=list)
+    discovery_success_criteria: list[str]
+    source_policy_notes: str
+
+    @property
+    def searches(self) -> list[SearchQuery]:
+        return (
+            self.discovery_searches
+            + self.evidence_searches
+            + self.freshness_followup_searches
+        )
 
 
 # --------------------------------------------------------------------------
@@ -88,6 +149,59 @@ class Source(BaseModel):
     tier: SourceTier
     snippet: str                             # text the search surfaced from this source
     query: str                               # the query that found it
+    search_phase: SearchPhase = "evidence"
+    published_at: date | None = None
+    updated_at: date | None = None
+    retrieved_at: datetime | None = None
+    date_basis: Literal["source_explicit", "search_summary", "url_inferred", "unknown"] = "unknown"
+    supports_current_status: bool = False
+
+
+class SourceTemporalMetadata(BaseModel):
+    source_id: str
+    published_at: date | None
+    updated_at: date | None
+    date_basis: Literal["source_explicit", "search_summary", "url_inferred", "unknown"]
+    supports_current_status: bool = Field(
+        description="Whether the material directly establishes status current at retrieval time"
+    )
+    note: str = Field(description="Short explanation of the date/status judgment")
+
+
+class SourceMetadataResult(BaseModel):
+    sources: list[SourceTemporalMetadata]
+
+
+class TemporalEvidenceReview(BaseModel):
+    """Narrow LLM task: identify authority, while code computes coverage."""
+    authoritative_current_source_ids: list[str] = Field(
+        description="Sources authoritative for the current state of the researched entity"
+    )
+    current_landscape_source_ids: list[str] = Field(
+        description="Sources that directly establish the current landscape/catalog/status"
+    )
+    supersession_source_ids: list[str] = Field(
+        description="Sources that directly establish recent changes, replacement, or supersession status"
+    )
+    note: str = Field(description="One sentence describing the strongest temporal evidence")
+
+
+class FreshnessAudit(BaseModel):
+    """Evidence-backed judgment of temporal coverage before claim extraction."""
+    as_of_date: date
+    status: FreshnessStatus
+    current_state_verified: bool
+    authoritative_current_source_ids: list[str]
+    latest_explicit_source_date: date | None
+    coverage_through: date | None = Field(
+        description="As-of date only when verified; otherwise latest defensible coverage date"
+    )
+    rationale: str
+    unresolved_temporal_gaps: list[str] = Field(
+        description="Only gaps in date/current-state/supersession coverage, not general evidence gaps"
+    )
+    follow_up_searches: list[SearchQuery]
+
 
 
 # --------------------------------------------------------------------------
